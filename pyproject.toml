@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "economist-vocab"
+version = "0.4.0"
+description = "Local, context-first vocabulary notebook for Zotero"
+requires-python = ">=3.11"
+dependencies = ["fastapi", "uvicorn", "PyMuPDF>=1.26,<2", "lxml", "httpx", "keyring"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+economist-vocab = "economist_vocab.__main__:main"
+
+[tool.setuptools.package-data]
+economist_vocab = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
