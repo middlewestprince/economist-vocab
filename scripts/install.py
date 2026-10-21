@@ -3,6 +3,7 @@ import os
 import plistlib
 import subprocess
 import sys
+import time
 import venv
 from pathlib import Path
 
@@ -10,6 +11,18 @@ ROOT = Path(__file__).resolve().parents[1]
 HOME = Path.home() / "Library/Application Support/EconomistVocab"
 PLIST = Path.home() / "Library/LaunchAgents/local.economist-vocab.plist"
 LABEL = f"gui/{os.getuid()}/local.economist-vocab"
+
+
+def start_service():
+    # bootout can return before launchd finishes removing the previous job.
+    for attempt in range(20):
+        result = subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(PLIST)],
+                                capture_output=True, text=True)
+        if result.returncode == 0:
+            return
+        if attempt < 19:
+            time.sleep(0.25)
+    raise RuntimeError("登录服务未能启动：" + result.stderr.strip())
 
 
 def main():
@@ -32,7 +45,7 @@ def main():
                       "StandardOutPath": str(HOME / "service.log"), "StandardErrorPath": str(HOME / "service.log"),
                       "EnvironmentVariables": {"PYTHONUNBUFFERED": "1"}}, f)
     os.chmod(PLIST, 0o600)
-    subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(PLIST)], check=True)
+    start_service()
     subprocess.run([sys.executable, str(ROOT / "scripts/package_addon.py")], check=True)
     print("本地服务已安装并设为登录启动：http://127.0.0.1:17863")
     print("在 Zotero → 工具 → 插件中，选择 dist 内的 .xpi 文件安装。")
