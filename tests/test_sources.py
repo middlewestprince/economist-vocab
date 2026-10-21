@@ -69,3 +69,60 @@ def test_normalize_line_hyphenation():
     assert normalized("jugger-\nnaut") == "juggernaut"
     assert normalized("  ANY  more than ") == "any more than"
 
+
+def replace_pdf(library, doc):
+    pdf = library / "sample.pdf"
+    doc.save(pdf, incremental=False)
+    doc.close()
+    p = library / ".economist/state.json"
+    state = json.loads(p.read_text())
+    state["issues"]["2026-01-01"]["output_sha256"] = sha256(pdf)
+    p.write_text(json.dumps(state))
+
+
+def test_cross_page_selection(library, tmp_path):
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((60, 80), "The team became a")
+    p = doc.new_page()
+    p.insert_text((60, 80), "juggernaut in the tiny robot market.")
+    replace_pdf(library, doc)
+    source = import_source(library, tmp_path / "snapshots", "2026-01-01")
+    with fitz.open(source["pdf"]) as doc:
+        first = [list(r * ~doc[0].transformation_matrix) for r in doc[0].search_for("a", quads=False)][-1:]
+        following = [list(r * ~doc[1].transformation_matrix) for r in doc[1].search_for("juggernaut")]
+    result = resolve_context(source, "a juggernaut", 0, first, following)
+    assert result["status"] == "matched"
+    assert "a juggernaut" in result["candidates"][0]["quote"]
+
+
+def test_rotated_page_coordinates(library, tmp_path):
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((60, 80), "The team became a juggernaut in the tiny robot market.")
+    p.set_rotation(90)
+    replace_pdf(library, doc)
+    source = import_source(library, tmp_path / "snapshots", "2026-01-01")
+    assert resolve_context(source, "juggernaut", 0, select(source, "juggernaut"))["status"] == "matched"
+
+
+def test_repeated_word_needs_confirmation(library, tmp_path):
+    epub = library / "sample.epub"
+    with zipfile.ZipFile(epub) as z:
+        contents = {n: z.read(n) for n in z.namelist()}
+    contents['EPUB/article.html'] = contents['EPUB/article.html'].replace(b'</html>', b'<p>A juggernaut can be hard to challenge.</p></html>')
+    with zipfile.ZipFile(epub, 'w') as z:
+        for n, data in contents.items():
+            z.writestr(n, data)
+    p = library / '.economist/state.json'
+    state = json.loads(p.read_text());state['issues']['2026-01-01']['original_sha256'] = sha256(epub);p.write_text(json.dumps(state))
+    doc = fitz.open()
+    p = doc.new_page()
+    p.insert_text((60, 80), "The team became a juggernaut in the tiny robot market.")
+    p.insert_text((60, 105), "A juggernaut can be hard to challenge.")
+    replace_pdf(library, doc)
+    source = import_source(library, tmp_path / "snapshots", "2026-01-01")
+    result = resolve_context(source, "juggernaut", 0, select(source, "juggernaut")[:1])
+    assert result['status'] == 'needs_confirmation'
+    assert len(result['candidates']) == 2
+

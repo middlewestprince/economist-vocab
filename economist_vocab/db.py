@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -169,8 +169,9 @@ class Database:
             if not force and path.exists() and meta.exists() and json.loads(meta.read_text()).get("revision") == revision:
                 return path
             tmp = path.with_suffix(".tmp")
-            with sqlite3.connect(tmp) as dest:
+            with closing(sqlite3.connect(tmp)) as dest:
                 db.backup(dest)
+                dest.execute("PRAGMA journal_mode=DELETE")
                 if dest.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                     raise ValueError("备份完整性检查失败")
             tmp.replace(path)

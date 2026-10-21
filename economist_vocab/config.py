@@ -38,7 +38,7 @@ class Paths:
         return self.home / "vocab.sqlite3"
 
     def settings(self):
-        defaults = {"base_url": "https://api.deepseek.com", "model": "deepseek-flash"}
+        defaults = {"base_url": "https://api.deepseek.com", "model": "deepseek-flash", "api_key_configured": False}
         p = self.home / "settings.json"
         if p.exists():
             defaults.update(json.loads(p.read_text()))

@@ -67,11 +67,11 @@ def read_epub(path: Path) -> list[Article]:
                 continue
             title = " ".join(tree.xpath("//h1[1]//text()")) or " ".join(tree.xpath("//title/text()"))
             paragraphs = []
-            for element in tree.xpath("//p"):
+            for element in tree.xpath("//h1|//h2|//h3|//p|//li|//figcaption"):
                 if element.xpath(".//a[contains(@class,'origin_link')]"):
                     continue
                 text = " ".join(element.text_content().split())
-                if len(text) >= 12:
+                if len(text) >= 12 and text not in paragraphs:
                     paragraphs.append(text)
             result.append(Article(internal, title.strip(), url, paragraphs))
     if not result:

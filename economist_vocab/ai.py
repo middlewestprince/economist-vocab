@@ -37,6 +37,8 @@ class Tutor:
 
     async def explain(self, text, quote):
         settings = self.paths.settings()
+        if not settings.get("api_key_configured"):
+            raise ValueError("请先在词库网页的设置中填写 AI API 密钥")
         key = get_key()
         if not key:
             raise ValueError("请先在词库网页的设置中填写 AI API 密钥")

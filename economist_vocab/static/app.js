@@ -39,7 +39,7 @@ async function loadEntries(){
   $('#entries').innerHTML=entries.length?entries.map(cardHtml).join(''):`<div class="empty"><p class="eyebrow">YOUR READING, YOUR VOCABULARY</p><h2>${all.length?'换一个表达，再找找。':'从一次认真选词开始。'}</h2><p>${all.length?'当前筛选下没有词条。':'在 Zotero 读到值得记下的表达，选中它，理解后再收藏。<br>词库会保留它最初出现的语境。'}</p>${all.length?'':'<div class="steps"><span class="step"><b>1</b>保存 AI 密钥</span><span class="step"><b>2</b>导入阅读期刊</span><span class="step"><b>3</b>Zotero 选词收藏</span></div><button class="primary" data-view="sources">导入第一期期刊</button>'}</div>`;
   const pending=await api('pending');$('#pending').hidden=!pending.length;$('#pending').textContent=pending.length?`${pending.length} 次收藏尚未完成高亮确认。在 Zotero 回到相同选区，再点「重试收藏」即可继续；已完成的词条不受影响。`:'';
 }
-async function loadIssues(){const issues=await api('issues');$('#issues').innerHTML=issues.length?issues.map(i=>`<article class="issue"><div><h2>The Economist · ${esc(i.date)}</h2><p>${esc(i.reason||(i.attachment_key?'已接入 Zotero · 固定来源版本':i.imported?'来源已登记 · 等待 Zotero 接收':'PDF 与 EPUB 校验通过，可以导入'))}</p></div><button class="${i.imported?'quiet':'primary'}" data-import="${esc(i.date)}" ${i.available?'':'disabled'}>${i.attachment_key?'重新关联':i.imported?'重试接收':'导入期刊'}</button></article>`).join(''):'<div class="empty"><h2>还没有处理完成的期刊</h2><p>请先完成现有期刊交付，再刷新这里。</p></div>';}
+async function loadIssues(){const issues=await api('issues');$('#issues').innerHTML=issues.length?issues.map(i=>`<article class="issue"><div><h2>The Economist · ${esc(i.date)}</h2><p>${esc(i.reason||(i.attachment_key?'已接入 Zotero · 固定来源版本':i.imported?'来源已登记 · 请保持 Zotero 打开，等待接收':'PDF 与 EPUB 校验通过，可以导入'))}</p></div><div>${i.attachment_key?`<a class="quiet" href="zotero://open-pdf/library/items/${esc(i.attachment_key)}?page=1">打开阅读 ↗</a> `:''}<button class="${i.imported?'quiet':'primary'}" data-import="${esc(i.date)}" ${i.available?'':'disabled'}>${i.attachment_key?'重新关联':i.imported?'重试接收':'导入期刊'}</button></div></article>`).join(''):'<div class="empty"><h2>还没有处理完成的期刊</h2><p>请先完成现有期刊交付，再刷新这里。</p></div>';}
 document.addEventListener('click',event=>{
   const b=event.target.closest('button');if(!b)return;
   if(b.dataset.view)switchView(b.dataset.view);
@@ -55,4 +55,5 @@ $('#backup').addEventListener('click',()=>guarded(async()=>{const result=await a
 let searchTimer;$('#search').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>guarded(loadEntries),150);});
 for(const selector of ['#batch','#category','#archived'])$(selector).addEventListener('change',()=>guarded(loadEntries));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)guarded(refresh);});
+setInterval(()=>{if(view==='sources'&&!document.hidden)guarded(loadIssues);},10000);
 guarded(refresh);

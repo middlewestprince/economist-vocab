@@ -100,7 +100,7 @@ def create_app(paths: Paths | None = None, tutor=None):
             return JSONResponse({"detail": "无效请求"}, status_code=400)
         if request.url.path.startswith("/api/"):
             supplied = request.headers.get("authorization", "").removeprefix("Bearer ")
-            if not secrets.compare_digest(supplied, token):
+            if not secrets.compare_digest(supplied.encode(), token.encode()):
                 return JSONResponse({"detail": "请从本机打开词库，或重新启动插件"}, status_code=401)
         response = await call_next(request)
         response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
@@ -124,12 +124,9 @@ def create_app(paths: Paths | None = None, tutor=None):
 
     @app.get("/api/status")
     def status():
-        try:
-            configured = bool(get_key())
-            key_error = None
-        except ValueError as exc:
-            configured, key_error = False, str(exc)
-        return {"version": __version__, "ai_configured": configured, "key_error": key_error,
+        # Opening a notebook must not trigger a Keychain permission dialog.
+        configured = bool(paths.settings().get("api_key_configured"))
+        return {"version": __version__, "ai_configured": configured, "key_error": None,
                 "settings": paths.settings(), "backup_warning": backup_error,
                 "pending": len(db.pending())}
 
@@ -139,9 +136,13 @@ def create_app(paths: Paths | None = None, tutor=None):
 
     @app.put("/api/settings")
     def update_settings(body: Settings):
+        previous = paths.settings()
         if body.api_key:
             save_key(body.api_key)
-        paths.save_settings(body.model_dump(exclude={"api_key"}))
+        same_provider = urlparse(previous["base_url"]).netloc == urlparse(body.base_url).netloc
+        values = body.model_dump(exclude={"api_key"})
+        values["api_key_configured"] = bool(body.api_key) or (same_provider and previous.get("api_key_configured", False))
+        paths.save_settings(values)
         return {"ok": True}
 
     @app.get("/api/issues")

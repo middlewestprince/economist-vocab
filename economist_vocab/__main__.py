@@ -7,6 +7,7 @@ import os
 import shutil
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from .config import PORT, Paths
@@ -51,13 +52,15 @@ def restore(paths, backup, parser):
             if sha256(cached / "issue.pdf") != s["pdf_hash"] or sha256(cached / "issue.epub") != s["epub_hash"]:
                 parser.error("来源快照校验失败")
         tmp = paths.home / "restore.tmp"
-        with sqlite3.connect(tmp) as dst:
+        with closing(sqlite3.connect(tmp)) as dst:
             src.backup(dst)
+            dst.execute("PRAGMA journal_mode=DELETE")
             for s in sources:
                 target = paths.sources / s["id"]
                 shutil.copytree(backup.parent / "sources" / s["id"], target, dirs_exist_ok=True)
                 s.update(pdf=str(target / "issue.pdf"), epub=str(target / "issue.epub"))
                 dst.execute("UPDATE sources SET data=? WHERE id=?", (json.dumps(s, ensure_ascii=False), s["id"]))
+            dst.commit()
     # Retain the old database as a recovery copy instead of deleting it.
     if paths.database.exists():
         from .db import Database
