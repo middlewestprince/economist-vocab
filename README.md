@@ -10,7 +10,7 @@ Mac 上的 Zotero 选词插件与个人本地词库。选中表达，理解它�
 python3 scripts/install.py
 ```
 
-1. 在 Zotero 的「工具 → 插件」中，从文件安装 `dist/economist-vocab-0.4.0.xpi`。
+1. 在 Zotero 的「工具 → 插件」中，从文件安装 `dist/economist-vocab-0.4.1.xpi`。
 2. 打开 <http://127.0.0.1:17863>，在「服务设置」填写自己的 API 密钥。默认 DeepSeek，支持自定义兼容接口。密钥保存到 macOS 钥匙串，不写配置文件。
 3. 在「阅读期刊」点击「导入期刊」。插件会在 Zotero 打开时接收固定 PDF 副本，通常 10 秒内完成。无需 Zotero 云账号。
 4. 在 Zotero 的内置 PDF 阅读器打开该期刊，选中单词或短语。讲解自动出现，点「展开」看完整卡片，点「加入词库」才生成高亮并保存。

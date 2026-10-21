@@ -7,6 +7,7 @@ import logging
 import re
 import secrets
 import shutil
+import sqlite3
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -49,14 +50,24 @@ def create_app(paths: Paths | None = None, tutor=None):
         nonlocal backup_error
         try:
             folder = paths.library / "vocab-backups"
-            for source in db.sources():
+            # Freeze the database before deciding which source snapshots it references.
+            # An import may finish concurrently, but cannot enter this frozen bundle.
+            snapshot = db.backup(paths.home / "backup-stage")
+            with sqlite3.connect(f"file:{snapshot}?mode=ro", uri=True) as frozen:
+                source_records = [json.loads(row[0]) for row in frozen.execute("SELECT data FROM sources")]
+            for source in source_records:
                 target = folder / "sources" / source["id"]
                 if not target.exists():
                     target.parent.mkdir(parents=True, exist_ok=True)
                     temp = target.with_name(target.name + ".tmp")
                     shutil.copytree(Path(source["pdf"]).parent, temp, dirs_exist_ok=True)
                     temp.rename(target)
-            result = db.backup(folder)
+            folder.mkdir(parents=True, exist_ok=True)
+            result = folder / snapshot.name
+            temp = result.with_suffix(".tmp")
+            shutil.copyfile(snapshot, temp)
+            temp.replace(result)
+            shutil.copyfile(snapshot.with_suffix(".json"), result.with_suffix(".json"))
             backup_error = None
             return result
         except (OSError, ValueError) as exc:

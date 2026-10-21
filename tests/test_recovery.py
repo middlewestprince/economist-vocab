@@ -35,3 +35,28 @@ def test_restore_full_snapshot_without_credentials(library, tmp_path):
     assert (restored_home / "token").read_text() != paths.token_path.read_text()
     assert not (backup.parent / "settings.json").exists()
 
+
+def test_backup_sources_follow_the_frozen_database(library, tmp_path, monkeypatch):
+    """A concurrent import must not make a database backup reference uncopied files."""
+    import shutil
+    from economist_vocab.app import create_app
+    paths = Paths(tmp_path / "app", library)
+    app = create_app(paths, object())
+    db = app.state.db
+    first = import_source(library, paths.sources, "2026-01-01")
+    db.put_source(first)
+    original_copy = shutil.copytree
+    second_id = "b" * 32
+    def concurrent_import(src, dst, **kwargs):
+        # It completes after source enumeration but before publishing the bundle.
+        if not db.source(second_id):
+            db.put_source(dict(first, id=second_id))
+        return original_copy(src, dst, **kwargs)
+    monkeypatch.setattr("economist_vocab.app.shutil.copytree", concurrent_import)
+    path = app.state.backup()
+    assert db.source(second_id)
+    with sqlite3.connect(path) as frozen:
+        ids = [r[0] for r in frozen.execute("SELECT id FROM sources")]
+    assert ids == [first["id"]]
+    assert all((path.parent / "sources" / identity).is_dir() for identity in ids)
+
