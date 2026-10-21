@@ -21,7 +21,7 @@ var EconomistVocab = {
   },
   open(){Zotero.launchURL(this.base);},
   node(doc,tag,text){const el=doc.createElementNS("http://www.w3.org/1999/xhtml",tag);if(text!==undefined)el.textContent=text;return el;},
-  button(doc,label,action){const b=this.node(doc,"button",label);b.type="button";b.style.cssText="border:1px solid #d8ddcf;background:#eef1e7;color:#304e41;border-radius:5px;padding:7px 10px;cursor:pointer;font-size:12px;margin:5px 6px 0 0";b.addEventListener("mousedown",e=>e.preventDefault());b.addEventListener("click",e=>{e.stopPropagation();action();});return b;},
+  button(doc,label,action){const b=this.node(doc,"button",label);b.type="button";b.style.cssText="display:inline-block;max-width:100%;white-space:normal;border:1px solid #d8ddcf;background:#eef1e7;color:#304e41;border-radius:5px;padding:7px 10px;cursor:pointer;font-size:12px;margin:5px 6px 0 0";b.addEventListener("mousedown",e=>e.preventDefault());b.addEventListener("click",e=>{e.stopPropagation();action();});return b;},
   link(doc,label,url){const a=this.node(doc,"a",label);a.href=url;a.style.cssText="color:#597159;font-size:11px;margin-right:10px";a.addEventListener("mousedown",e=>e.preventDefault());a.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();Zotero.launchURL(url);});return a;},
   async start(id){
     this.pluginID=id;
@@ -42,7 +42,7 @@ var EconomistVocab = {
     for(const [type,handler] of this.listeners)Zotero.Reader.unregisterEventListener(type,handler);
     this.listeners=[];if(this.timer)Zotero.getMainWindow().clearInterval(this.timer);
     this.timer=null;this.states=new WeakMap();
-    for(const r of Zotero.Reader._readers||[]){try{r._iframeWindow?.document?.querySelectorAll('.economist-vocab-card,.economist-vocab-toolbar').forEach(n=>n.remove());}catch{}}
+    for(const r of Zotero.Reader._readers||[]){try{r._iframeWindow?.document?.querySelectorAll('.economist-vocab-card,.economist-vocab-toolbar,#economist-vocab-style').forEach(n=>n.remove());}catch{}}
   },
   async syncSources(){
     if(this.syncing)return;this.syncing=true;
@@ -76,9 +76,15 @@ var EconomistVocab = {
   onSelection(event){
     const {reader,doc,params,append}=event;
     if(reader.type!=="pdf"||!params.annotation?.text?.trim()||params.annotation.text.length>600)return;
+    if(!doc.getElementById("economist-vocab-style")){
+      const style=this.node(doc,"style");style.id="economist-vocab-style";
+      // Zotero's default popup is 198px wide. Scope the wider layout to our own card.
+      style.textContent=".selection-popup:has(.economist-vocab-card){width:360px;max-width:min(380px,calc(100vw - 32px))}";
+      doc.head.append(style);
+    }
     const annotation=JSON.parse(JSON.stringify(params.annotation));
     const box=this.node(doc,"div");box.className="economist-vocab-card";
-    box.style.cssText="box-sizing:border-box;flex:1 1 100%;min-width:250px;width:350px;max-width:75vw;max-height:65vh;overflow:auto;padding:14px;background:#fffefa;color:#34473d;border:1px solid #d9dfd0;border-radius:8px;text-align:left;font:13px/1.65 -apple-system,sans-serif;white-space:normal";
+    box.style.cssText="display:block;box-sizing:border-box;min-width:0;width:100%;max-height:55vh;overflow:auto;padding:14px;background:#fffefa;color:#34473d;border:1px solid #d9dfd0;border-radius:8px;text-align:left;font:13px/1.65 -apple-system,sans-serif;white-space:normal";
     box.addEventListener("pointerdown",e=>e.stopPropagation());
     const state={box,doc,reader,annotation,operationID:Services.uuid.generateUUID().toString().replace(/[{}]/g,""),expanded:false};
     this.states.set(reader,state);
@@ -133,6 +139,7 @@ var EconomistVocab = {
       box.append(this.node(doc,"br"),this.link(doc,"查词典 ↗",result.dictionary_url),this.link(doc,"官网原文 ↗",result.context.article_url));
     }
     const controls=this.node(doc,"div");
+    controls.style.cssText="display:flex;flex-wrap:wrap;align-items:center";
     let target=null;
     if(result.duplicates.length&&!state.saved){
       const label=this.node(doc,"label","已经收过这个表达：");
