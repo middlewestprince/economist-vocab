@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -17,6 +17,9 @@ economist-vocab = "economist_vocab.__main__:main"
 
 [tool.setuptools.package-data]
 economist_vocab = ["static/*"]
+
+[tool.setuptools.packages.find]
+include = ["economist_vocab*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

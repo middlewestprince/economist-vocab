@@ -16,6 +16,9 @@ backups/
 data/
 token
 config.json
+settings.json
+*.egg-info/
+build/
 *.pem
 *.key
 
