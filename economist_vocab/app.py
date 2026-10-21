@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import re
+import secrets
+import shutil
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import quote, urlparse
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+
+from . import __version__
+from .ai import PROMPT_VERSION, Tutor, get_key, save_key
+from .config import PORT, Paths
+from .db import Database
+from .models import Analyze, Edit, Prepare, Selection, Settings
+from .sources import discover, import_source, normalized, resolve_context, sha256
+
+STATIC = Path(__file__).parent / "static"
+logger = logging.getLogger("economist_vocab")
+
+
+def dictionary_url(text):
+    return "https://dictionary.cambridge.org/search/english-chinese-simplified/direct/?q=" + quote(text)
+
+
+def create_app(paths: Paths | None = None, tutor=None):
+    paths = paths or Paths()
+    paths.initialize()
+    db = Database(paths.database)
+    tutor = tutor or Tutor(paths)
+    token = paths.token_path.read_text().strip()
+    backup_error = None
+    backup_lock = threading.Lock()
+
+    def backup():
+        with backup_lock:
+            return make_backup()
+
+    def make_backup():
+        nonlocal backup_error
+        try:
+            folder = paths.library / "vocab-backups"
+            for source in db.sources():
+                target = folder / "sources" / source["id"]
+                if not target.exists():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    temp = target.with_name(target.name + ".tmp")
+                    shutil.copytree(Path(source["pdf"]).parent, temp, dirs_exist_ok=True)
+                    temp.rename(target)
+            result = db.backup(folder)
+            backup_error = None
+            return result
+        except (OSError, ValueError) as exc:
+            backup_error = "iCloud 备份暂时失败，本机数据已保存；请检查 iCloud 文件夹后重试。"
+            logger.warning("Backup unavailable: %s", type(exc).__name__)
+            return None
+
+    async def backup_loop():
+        while True:
+            await asyncio.sleep(1800)
+            await run_in_threadpool(backup)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(backup_loop())
+        yield
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    app = FastAPI(title="Economist Vocab", version=__version__, lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.db = db
+    app.state.paths = paths
+    app.state.backup = backup
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        host = request.headers.get("host", "").split(":")[0]
+        origin = request.headers.get("origin")
+        if host not in {"127.0.0.1", "localhost", "testserver"}:
+            return JSONResponse({"detail": "仅支持本机访问"}, status_code=403)
+        if origin and origin not in {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}", "http://testserver"}:
+            return JSONResponse({"detail": "跨站请求已拒绝"}, status_code=403)
+        try:
+            if int(request.headers.get("content-length", "0")) > 128 * 1024:
+                return JSONResponse({"detail": "请求过大"}, status_code=413)
+        except ValueError:
+            return JSONResponse({"detail": "无效请求"}, status_code=400)
+        if request.url.path.startswith("/api/"):
+            supplied = request.headers.get("authorization", "").removeprefix("Bearer ")
+            if not secrets.compare_digest(supplied, token):
+                return JSONResponse({"detail": "请从本机打开词库，或重新启动插件"}, status_code=401)
+        response = await call_next(request)
+        response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"})
+        return response
+
+    @app.exception_handler(ValueError)
+    async def invalid(request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    def require_source(identity):
+        source = db.source(identity)
+        if not source:
+            raise HTTPException(404, "期刊尚未导入，请先打开词库网页导入期刊")
+        return source
+
+    @app.get("/", response_class=HTMLResponse)
+    def index():
+        return (STATIC / "index.html").read_text().replace("__APP_TOKEN__", token)
+
+    @app.get("/api/status")
+    def status():
+        try:
+            configured = bool(get_key())
+            key_error = None
+        except ValueError as exc:
+            configured, key_error = False, str(exc)
+        return {"version": __version__, "ai_configured": configured, "key_error": key_error,
+                "settings": paths.settings(), "backup_warning": backup_error,
+                "pending": len(db.pending())}
+
+    @app.get("/api/settings")
+    def settings():
+        return paths.settings()
+
+    @app.put("/api/settings")
+    def update_settings(body: Settings):
+        if body.api_key:
+            save_key(body.api_key)
+        paths.save_settings(body.model_dump(exclude={"api_key"}))
+        return {"ok": True}
+
+    @app.get("/api/issues")
+    def issues():
+        imported = {s["id"]: s for s in db.sources()}
+        return [{**s, "imported": s.get("id") in imported,
+                 "attachment_key": imported.get(s.get("id"), {}).get("attachment_key")} for s in discover(paths.library)]
+
+    @app.post("/api/import/{date}")
+    def register(date: str, tasks: BackgroundTasks):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            raise ValueError("无效日期")
+        source = import_source(paths.library, paths.sources, date)
+        db.put_source(source)
+        tasks.add_task(backup)
+        return {"source": source, "message": "已登记，Zotero 打开后会接收固定版本（通常 10 秒内）"}
+
+    @app.get("/api/plugin/sources")
+    def pending_sources():
+        return db.sources(pending=True)
+
+    @app.post("/api/sources/{identity}/bind")
+    def bind(identity: str, body: dict):
+        source = require_source(identity)
+        key = body.get("attachment_key", "")
+        path = Path(body.get("pdf_path", ""))
+        if not re.fullmatch(r"[A-Z0-9]{8}", key) or not path.is_file() or sha256(path) != source["pdf_hash"]:
+            raise ValueError("Zotero 附件与原始来源版本不一致")
+        db.bind(identity, key)
+        return {"ok": True}
+
+    @app.post("/api/identify")
+    def identify(body: dict):
+        path = Path(body.get("pdf_path", ""))
+        if not path.is_file() or path.suffix.lower() != ".pdf":
+            raise ValueError("无法读取当前 PDF 附件")
+        fingerprint = sha256(path)
+        source = next((s for s in db.sources() if s["pdf_hash"] == fingerprint), None)
+        if not source:
+            raise ValueError("当前 PDF 尚未登记，请从词库网页导入对应期刊")
+        return {"source_id": source["id"], "pdf_hash": fingerprint}
+
+    @app.post("/api/context")
+    def context(body: Selection):
+        source = require_source(body.source_id)
+        return resolve_context(source, body.text, body.page_index, body.rects, body.next_page_rects)
+
+    @app.post("/api/analyze")
+    async def analyze(body: Analyze):
+        source = require_source(body.source_id)
+        match = await run_in_threadpool(resolve_context, source, body.text, body.page_index, body.rects, body.next_page_rects)
+        candidate_id = body.candidate_id or match["candidate_id"]
+        chosen = next((c for c in match["candidates"] if c["id"] == candidate_id), None)
+        if not chosen:
+            return match
+        settings = paths.settings()
+        identity = hashlib.sha256(json.dumps([PROMPT_VERSION, settings, body.model_dump(), chosen["id"]], sort_keys=True).encode()).hexdigest()
+        cached = db.analysis(identity)
+        if cached:
+            cached["duplicates"] = db.duplicates(body.text)
+            return cached
+        try:
+            card = await tutor.explain(body.text, chosen["quote"])
+            from .models import Card
+            card = Card.model_validate(card).model_dump()
+        except ValueError:
+            raise
+        result = {"status": "ready", "analysis_id": identity, "source_id": source["id"],
+                  "text": body.text, "card": card, "context": chosen,
+                  "page_index": body.page_index, "rects": body.rects, "next_page_rects": body.next_page_rects,
+                  "issue_date": source["date"], "dictionary_url": dictionary_url(body.text),
+                  "ai_source": {"provider": urlparse(settings["base_url"]).hostname, "model": settings["model"]},
+                  "duplicates": db.duplicates(body.text)}
+        db.cache_analysis(identity, result)
+        return result
+
+    @app.post("/api/collect/prepare")
+    def prepare(body: Prepare):
+        analysis = db.analysis(body.analysis_id)
+        if not analysis:
+            raise ValueError("讲解已失效，请重新查询")
+        source = require_source(analysis["source_id"])
+        if source.get("attachment_key") != body.attachment_key:
+            raise ValueError("来源附件未关联或已变化，请重新导入期刊")
+        if sha256(Path(source["pdf"])) != source["pdf_hash"]:
+            raise ValueError("来源版本已变化")
+        fingerprint = hashlib.sha256(json.dumps([analysis["source_id"], body.attachment_key,
+                     analysis["page_index"], analysis["rects"], analysis["next_page_rects"],
+                     normalized(analysis["text"])], sort_keys=True).encode()).hexdigest()
+        occurrence = {"attachment_key": body.attachment_key, "annotation_key": body.annotation_key,
+                      "page_index": analysis["page_index"], "rects": analysis["rects"],
+                      "next_page_rects": analysis["next_page_rects"], "quote": analysis["context"]["quote"],
+                      "article_title": analysis["context"]["article_title"], "article_url": analysis["context"]["article_url"],
+                      "issue_date": analysis["issue_date"], "pdf_hash": source["pdf_hash"]}
+        return db.prepare(body.operation_id, fingerprint, analysis, occurrence, body.target_entry_id)
+
+    @app.post("/api/collect/{operation_id}/complete")
+    def complete(operation_id: str, tasks: BackgroundTasks):
+        result = db.complete(operation_id)
+        tasks.add_task(backup)
+        return result
+
+    @app.get("/api/entries")
+    def entries(q: str = "", batch: int | None = None, category: str | None = None, archived: bool = False):
+        result = db.entries(q[:300], batch, category, archived)
+        for entry in result:
+            entry["dictionary_url"] = dictionary_url(entry["term"])
+            for o in entry["occurrences"]:
+                base = f"zotero://open-pdf/library/items/{o['attachment_key']}?page={o['page_index']+1}"
+                o["page_url"] = base
+                o["zotero_url"] = base + f"&annotation={o['annotation_key']}"
+        return result
+
+    @app.patch("/api/entries/{identity}")
+    def edit(identity: str, body: Edit, tasks: BackgroundTasks):
+        db.update_entry(identity, body.card.model_dump(), body.archived)
+        tasks.add_task(backup)
+        return {"ok": True}
+
+    @app.get("/api/pending")
+    def pending():
+        return db.pending()
+
+    @app.post("/api/backup")
+    def manual_backup():
+        path = backup()
+        if not path:
+            raise ValueError(backup_error)
+        return {"ok": True, "path": str(path)}
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app
+

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="app-token" content="__APP_TOKEN__">
+  <title>Economist Vocab · 语境词库</title>
+  <link rel="stylesheet" href="/static/style.css"><script src="/static/app.js" defer></script>
+</head>
+<body>
+  <aside>
+    <div class="brand-mark">E<span>V</span></div><div class="brand">Economist<br>Vocab<span>WORDS IN CONTEXT</span></div>
+    <p class="sidebar-note">读到 · 理解 · 收藏<br>在真实语境里，反复相遇。</p>
+    <nav aria-label="主导航">
+      <button data-view="library" class="active">我的词库 <span>01</span></button>
+      <button data-view="sources">阅读期刊 <span>02</span></button>
+      <button data-view="settings">服务设置 <span>03</span></button>
+    </nav>
+    <div class="local-badge"><i></i>本机私人词库<small>学习资料留在你的 Mac</small></div>
+  </aside>
+  <main>
+    <header><div><p class="eyebrow">THE ECONOMIST · READING NOTEBOOK</p><h1 id="page-title">在原文里，记住一个表达。</h1></div><button id="refresh" class="quiet">刷新</button></header>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section id="library-view">
+      <div class="library-heading"><div><span id="entry-count" class="count">0</span><span class="count-label">个用法，来自你的阅读</span></div><span class="muted">每 50 个用法 · 一批慢慢读</span></div>
+      <div class="filters"><input id="search" type="search" placeholder="搜索表达、释义或原句…" aria-label="搜索词库"><select id="batch" aria-label="批次"><option value="">全部批次</option></select><select id="category" aria-label="类别"><option value="">全部类别</option><option>常见表达</option><option>陌生词</option><option>熟词新用</option></select><label class="archive-toggle"><input id="archived" type="checkbox">已归档</label></div>
+      <div id="pending" class="notice" hidden></div><div id="entries" class="entries" aria-live="polite"></div>
+    </section>
+    <section id="sources-view" hidden><p class="intro">从现有期刊档案导入固定版本。Zotero 打开后会自动接收；旧卡片始终保留原来的阅读位置。</p><div id="issues"></div></section>
+    <section id="settings-view" hidden>
+      <div class="panel"><h2>语境讲解</h2><p class="muted">只向你选定的服务发送表达、真实原句，不发送整本 PDF。在线 API 按服务商规则计费。</p>
+      <form id="settings-form"><label>API 地址<input name="base_url" type="url" required placeholder="https://api.deepseek.com"></label><label>模型<input name="model" required placeholder="deepseek-flash"></label><label>API 密钥<input name="api_key" type="password" autocomplete="new-password" placeholder="留空保留已保存的密钥"></label><p id="key-status" class="muted"></p><button class="primary" type="submit">保存设置</button></form></div>
+      <div class="panel"><h2>本地数据与备份</h2><p>数据库保存在本机应用数据目录；密钥保存在 macOS 钥匙串。备份包括词库和固定来源副本，不包含密钥。</p><button id="backup" class="quiet">立即备份到 iCloud</button><p class="muted">恢复方法见项目 README。恢复前请先停止本地服务。</p></div>
+    </section>
+    <footer>大量阅读，认真筛选。让每个表达都带着它的上下文。</footer>
+  </main>
+  <dialog id="edit-dialog"><form id="edit-form"><h2>编辑这个用法</h2><div id="edit-fields"></div><div class="dialog-actions"><button type="button" id="edit-cancel" class="quiet">取消</button><button type="submit" class="primary">保存修改</button></div></form></dialog>
+</body>
+</html>
+

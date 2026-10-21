@@ -1,0 +1,16 @@
+{
+  "manifest_version": 2,
+  "name": "Economist Vocab",
+  "version": "0.4.0",
+  "description": "选词理解、收藏语境，并回到原文。仅连接本机词库服务。",
+  "author": "middlewestprince",
+  "applications": {
+    "zotero": {
+      "id": "economist-vocab@middlewestprince",
+      "strict_min_version": "10.0",
+      "strict_max_version": "10.0.*",
+      "update_url": "https://github.com/middlewestprince/economist-vocab/releases/latest/download/updates.json"
+    }
+  }
+}
+
