@@ -43,3 +43,15 @@ test('prepared saved selections do not create another annotation',async()=>{
   const state={result:{analysis_id:'a'},attachment:{key:'ATTACH23'},annotation:{},reader:{},box:{isConnected:true}};
   plugin.states.set(state.reader,state);await plugin.collect(state,{},null);assert.equal(state.saved,true);
 });
+
+test('the popup identifies reused local explanations',()=>{
+  const {plugin}=addon();
+  plugin.node=(doc,tag,text)=>({tag,text,style:{},children:[],append(...nodes){this.children.push(...nodes);}});
+  plugin.button=()=>({});
+  const box={children:[],replaceChildren(){this.children=[];},append(...nodes){this.children.push(...nodes);}};
+  const state={doc:{},box,result:{text:'word',card:{definition_zh:'释义'},cache_hit:true,duplicates:[]}};
+  plugin.render(state);
+  assert.equal(box.children.filter(n=>n.text==='已复用本机讲解').length,1);
+  state.result.cache_hit=false;plugin.render(state);
+  assert.equal(box.children.filter(n=>n.text==='已复用本机讲解').length,0);
+});

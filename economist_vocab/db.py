@@ -29,6 +29,7 @@ class Database:
                     id TEXT PRIMARY KEY,data TEXT NOT NULL,attachment_key TEXT,
                     import_requested INTEGER NOT NULL DEFAULT 1);
                 CREATE TABLE IF NOT EXISTS analyses(id TEXT PRIMARY KEY,data TEXT NOT NULL,created TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS explanations(id TEXT PRIMARY KEY,data TEXT NOT NULL,created TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS entries(
                     id TEXT PRIMARY KEY,term TEXT NOT NULL,term_key TEXT NOT NULL,
                     card TEXT NOT NULL,sequence INTEGER UNIQUE,archived INTEGER DEFAULT 0,
@@ -39,6 +40,31 @@ class Database:
                     data TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS entry_term ON entries(term_key);
             """)
+            self.backfill_explanations(db)
+
+    def backfill_explanations(self, db):
+        if db.execute("SELECT 1 FROM meta WHERE key='explanations_backfilled'").fetchone():
+            return
+        from .explanations import explanation_key
+        from .models import Card
+        inserted = 0
+        # Prefer the last explanation the reader saw before upgrading.
+        for row in db.execute("SELECT data,created FROM analyses ORDER BY created DESC,id DESC").fetchall():
+            try:
+                old = json.loads(row["data"])
+                text, quote = old["text"], old["context"]["quote"]
+                if not isinstance(text, str) or not text.strip() or not isinstance(quote, str) or not quote.strip():
+                    continue
+                card = Card.model_validate(old["card"]).model_dump()
+                result = {"card": card, "ai_source": old["ai_source"]}
+                identity = explanation_key(text, quote)
+            except (ValueError, KeyError, TypeError):
+                continue
+            inserted += db.execute("INSERT OR IGNORE INTO explanations VALUES(?,?,?)",
+                                   (identity, json.dumps(result, ensure_ascii=False), row["created"])).rowcount
+        db.execute("INSERT INTO meta VALUES('explanations_backfilled','1')")
+        if inserted:
+            self.changed(db)
 
     @contextmanager
     def connect(self):
@@ -85,6 +111,18 @@ class Database:
     def cache_analysis(self, identity, data):
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO analyses VALUES(?,?,?)", (identity, json.dumps(data, ensure_ascii=False), now()))
+
+    def explanation(self, identity):
+        with self.connect() as db:
+            row = db.execute("SELECT data FROM explanations WHERE id=?", (identity,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def cache_explanation(self, identity, data):
+        with self.connect() as db:
+            inserted = db.execute("INSERT OR IGNORE INTO explanations VALUES(?,?,?)",
+                                  (identity, json.dumps(data, ensure_ascii=False), now())).rowcount
+            if inserted:
+                self.changed(db)
 
     def duplicates(self, term):
         with self.connect() as db:

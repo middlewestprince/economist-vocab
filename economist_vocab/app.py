@@ -19,9 +19,10 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__
-from .ai import PROMPT_VERSION, Tutor, get_key, save_key
+from .ai import Tutor, save_key
 from .config import PORT, Paths
 from .db import Database
+from .explanations import Explanations, explanation_key
 from .models import Analyze, Edit, Prepare, Selection, Settings
 from .sources import discover, import_source, normalized, resolve_context, sha256
 
@@ -38,6 +39,7 @@ def create_app(paths: Paths | None = None, tutor=None):
     paths.initialize()
     db = Database(paths.database)
     tutor = tutor or Tutor(paths)
+    explanations = Explanations(db, tutor, paths)
     token = paths.token_path.read_text().strip()
     backup_error = None
     backup_lock = threading.Lock()
@@ -89,6 +91,7 @@ def create_app(paths: Paths | None = None, tutor=None):
             await task
         except asyncio.CancelledError:
             pass
+        await explanations.close()
 
     app = FastAPI(title="Economist Vocab", version=__version__, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
@@ -202,32 +205,26 @@ def create_app(paths: Paths | None = None, tutor=None):
         return resolve_context(source, body.text, body.page_index, body.rects, body.next_page_rects)
 
     @app.post("/api/analyze")
-    async def analyze(body: Analyze):
+    async def analyze(body: Analyze, tasks: BackgroundTasks):
         source = require_source(body.source_id)
         match = await run_in_threadpool(resolve_context, source, body.text, body.page_index, body.rects, body.next_page_rects)
         candidate_id = body.candidate_id or match["candidate_id"]
         chosen = next((c for c in match["candidates"] if c["id"] == candidate_id), None)
         if not chosen:
             return match
-        settings = paths.settings()
-        identity = hashlib.sha256(json.dumps([PROMPT_VERSION, settings, body.model_dump(), chosen["id"]], sort_keys=True).encode()).hexdigest()
-        cached = db.analysis(identity)
-        if cached:
-            cached["duplicates"] = db.duplicates(body.text)
-            return cached
-        try:
-            card = await tutor.explain(body.text, chosen["quote"])
-            from .models import Card
-            card = Card.model_validate(card).model_dump()
-        except ValueError:
-            raise
+        explanation, cache_hit = await explanations.get(body.text, chosen["quote"])
+        # This snapshot still belongs to the current location, even when its card is reused.
+        identity = hashlib.sha256(json.dumps([explanation_key(body.text, chosen["quote"]),
+                                  body.model_dump(), chosen["id"]], sort_keys=True).encode()).hexdigest()
         result = {"status": "ready", "analysis_id": identity, "source_id": source["id"],
-                  "text": body.text, "card": card, "context": chosen,
+                  "text": body.text, "card": explanation["card"], "context": chosen,
                   "page_index": body.page_index, "rects": body.rects, "next_page_rects": body.next_page_rects,
                   "issue_date": source["date"], "dictionary_url": dictionary_url(body.text),
-                  "ai_source": {"provider": urlparse(settings["base_url"]).hostname, "model": settings["model"]},
+                  "ai_source": explanation["ai_source"], "cache_hit": cache_hit,
                   "duplicates": db.duplicates(body.text)}
         db.cache_analysis(identity, result)
+        if not cache_hit:
+            tasks.add_task(backup)
         return result
 
     @app.post("/api/collect/prepare")

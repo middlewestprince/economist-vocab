@@ -25,7 +25,6 @@ class FakeTutor:
 
 @pytest.fixture
 def setup(library, tmp_path, monkeypatch):
-    monkeypatch.setattr("economist_vocab.app.get_key", lambda: None)
     paths = Paths(tmp_path / "app", library)
     tutor = FakeTutor()
     app = create_app(paths, tutor)

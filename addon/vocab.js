@@ -129,6 +129,7 @@ var EconomistVocab = {
     box.replaceChildren();
     const title=this.node(doc,"strong",result.text);title.style.cssText="font:600 21px Georgia,serif;color:#304e41";box.append(title);
     box.append(this.node(doc,"p",c.definition_zh));
+    if(result.cache_hit)box.append(this.node(doc,"small","已复用本机讲解"));
     if(state.expanded){
       box.append(this.node(doc,"p",c.part_of_speech+" · "+c.definition_en));
       box.append(this.node(doc,"small","EXAMPLE · AI 自编例句"),this.node(doc,"p",c.example_en+"\n"+c.example_zh));

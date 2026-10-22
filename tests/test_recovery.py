@@ -22,6 +22,9 @@ def test_restore_full_snapshot_without_credentials(library, tmp_path):
     db.complete("test-operation")
     from economist_vocab.app import create_app
     app = create_app(paths, object())
+    from economist_vocab.explanations import explanation_key
+    cache_key = explanation_key("uncollected", "An uncollected expression.")
+    db.cache_explanation(cache_key, {"card": CARD, "ai_source": {"model": "synthetic"}})
     backup = app.state.backup()
     restored_home = tmp_path / "restored-app"
     result = subprocess.run([sys.executable, "-m", "economist_vocab", "restore", "--home", str(restored_home),
@@ -29,6 +32,7 @@ def test_restore_full_snapshot_without_credentials(library, tmp_path):
     assert result.returncode == 0, result.stderr
     restored = Database(restored_home / "vocab.sqlite3")
     assert restored.entries()[0]["term"] == "synthetic"
+    assert restored.explanation(cache_key)["card"] == CARD
     restored_source = restored.sources()[0]
     assert Path(restored_source["pdf"]).is_file()
     assert str(restored_home) in restored_source["pdf"]
@@ -59,4 +63,21 @@ def test_backup_sources_follow_the_frozen_database(library, tmp_path, monkeypatc
         ids = [r[0] for r in frozen.execute("SELECT id FROM sources")]
     assert ids == [first["id"]]
     assert all((path.parent / "sources" / identity).is_dir() for identity in ids)
+
+
+def test_viewing_an_uncollected_explanation_updates_an_existing_backup(library, tmp_path):
+    from economist_vocab.app import create_app
+    from economist_vocab.explanations import explanation_key
+    paths = Paths(tmp_path / "app", library)
+    app = create_app(paths, object())
+    db = app.state.db
+    path = app.state.backup()
+    before = json.loads(path.with_suffix(".json").read_text())["revision"]
+    key = explanation_key("word", "An invented word.")
+    db.cache_explanation(key, {"card": CARD, "ai_source": {"model": "synthetic"}})
+    assert not db.entries()
+    assert app.state.backup() == path
+    assert json.loads(path.with_suffix(".json").read_text())["revision"] != before
+    with sqlite3.connect(path) as frozen:
+        assert frozen.execute("SELECT count(*) FROM explanations WHERE id=?", (key,)).fetchone()[0] == 1
 
