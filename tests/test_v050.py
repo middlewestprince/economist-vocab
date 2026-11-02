@@ -11,6 +11,8 @@ from economist_vocab.db import Database
 from economist_vocab.longman import Longman, body_entries, entry_record
 from economist_vocab.papers import import_paper, resolve_paper
 from test_api import CARD
+from test_sources import library
+from economist_vocab.sources import import_source
 
 
 def dictionary(tmp):
@@ -113,17 +115,18 @@ def test_ai_sense_ids_are_checked_against_dictionary(tmp_path,monkeypatch):
         asyncio.run(Tutor(paths).explain('word','A word.',[{'id':'real','definition_en':'Synthetic sense.'}]))
 
 
-def test_mixed_pdf_backup_restores_and_keeps_bindings(tmp_path):
+def test_mixed_pdf_backup_restores_and_keeps_bindings(tmp_path, library):
     import subprocess,sys
     from economist_vocab.app import create_app
     from economist_vocab.config import Paths
-    paths=Paths(tmp_path/'app',tmp_path/'library');app=create_app(paths,object())
+    paths=Paths(tmp_path/'app',library);app=create_app(paths,object())
+    economist=import_source(library,paths.sources,'2026-01-01');app.state.db.put_source(economist)
     doc=fitz.open();doc.new_page().insert_text((50,80),'Synthetic paper.');pdf=tmp_path/'p.pdf';doc.save(pdf);doc.close()
     source=import_paper(pdf,paths.sources);app.state.db.put_source(source);app.state.db.bind(source['id'],'ABCD2345')
     backup=app.state.backup();home=tmp_path/'restored'
     r=subprocess.run([sys.executable,'-m','economist_vocab','restore','--home',str(home),'--backup',str(backup)],capture_output=True,text=True)
     assert r.returncode==0,r.stderr
-    db=Database(home/'vocab.sqlite3');assert db.bound(source['id'],'ABCD2345');assert Path(db.source(source['id'])['pdf']).is_file()
+    db=Database(home/'vocab.sqlite3');assert db.bound(source['id'],'ABCD2345');assert Path(db.source(source['id'])['pdf']).is_file();assert Path(db.source(economist['id'])['epub']).is_file();assert len(db.sources())==2
 
 
 def test_cross_page_phrase_keeps_authentic_sentence(tmp_path):
