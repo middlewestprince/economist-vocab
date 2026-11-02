@@ -24,27 +24,32 @@ def explanation_key(text: str, quote: str) -> str:
 
 
 class Explanations:
-    def __init__(self, db, tutor, paths):
+    def __init__(self, db, tutor, paths, longman=None):
         self.db, self.tutor, self.paths = db, tutor, paths
         self.inflight = {}
+        self.longman = longman
 
     async def get(self, text: str, quote: str):
+        dictionary = self.longman.lookup(text) if self.longman and self.longman.status()['ready'] else None
         identity = explanation_key(text, quote)
+        if dictionary is not None:
+            identity = hashlib.sha256((identity + ':longman-v1:' + dictionary['version']).encode()).hexdigest()
         cached = self.db.explanation(identity)
         if cached:
             return cached, True
         task = self.inflight.get(identity)
         joined = task is not None
         if task is None:
-            task = asyncio.create_task(self.generate(identity, text, quote))
+            task = asyncio.create_task(self.generate(identity, text, quote, dictionary))
             self.inflight[identity] = task
             task.add_done_callback(lambda done: self.finished(identity, done))
         # Closing an obsolete popup must not cancel work shared with another selection.
         return await asyncio.shield(task), joined
 
-    async def generate(self, identity, text, quote):
+    async def generate(self, identity, text, quote, dictionary=None):
         settings = self.paths.settings()
-        card = Card.model_validate(await self.tutor.explain(text, quote)).model_dump()
+        response = await self.tutor.explain(text, quote, dictionary['candidates']) if dictionary is not None else await self.tutor.explain(text, quote)
+        card = Card.model_validate(response).model_dump()
         result = {"card": card, "ai_source": {
             "provider": urlparse(settings["base_url"]).hostname, "model": settings["model"]}}
         self.db.cache_explanation(identity, result)

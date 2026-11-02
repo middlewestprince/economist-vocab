@@ -1,41 +1,45 @@
-# Economist Vocab
+# Economist Vocab · v0.5.0
 
-Mac 上的 Zotero 选词插件与个人本地词库。选中表达，理解它在当前原句中的用法，确认值得学后再收藏。
+Mac 上的 Zotero 阅读助手：支持 Economist 和有文字层的英文论文 PDF，使用本机朗文 LDOCE5 提供候选释义，AI 结合真实原句筛义。论文与 Economist 使用独立词库和批次。
 
-## 安装与第一次使用
+## 安装
 
-需要 macOS、Python 3.11+ 和 Zotero 10.0.x。源码、期刊、词库数据分别保存，期刊不需要上传 GitHub。
+需要 macOS、Python 3.11+、Zotero 10.0.x。
 
 ```sh
 python3 scripts/install.py
 ```
 
-1. 在 Zotero 的「工具 → 插件」中，从文件安装 `dist/economist-vocab-0.4.2.xpi`。
-2. 打开 <http://127.0.0.1:17863>，在「服务设置」填写自己的 API 密钥。默认 DeepSeek，支持自定义兼容接口。密钥保存到 macOS 钥匙串，不写配置文件。
-3. 在「阅读期刊」点击「导入期刊」。插件会在 Zotero 打开时接收固定 PDF 副本，通常 10 秒内完成。无需 Zotero 云账号。
-4. 在 Zotero 的内置 PDF 阅读器打开该期刊，选中单词或短语。讲解自动出现，点「展开」看完整卡片，点「加入词库」才生成高亮并保存。
-5. 网页查看词条，点击「阅读版 p.N」回到高亮；若高亮被删除，可用「仅跳到该页」。Zotero 的 PDF 打开方式应使用内置阅读器。
+在 Zotero「工具 → 插件」从文件安装 `dist/economist-vocab-0.5.0.xpi`，升级后重新打开 PDF 标签页。
 
-完整操作教程见 [使用教程](docs/usage.md)。
+打开 <http://127.0.0.1:17863>：
 
-## 重复选词与讲解缓存（v0.4.2）
+1. 「服务设置」保存兼容 API 地址、模型与密钥。密钥进入 macOS 钥匙串。
+2. 点击「建立／重建朗文索引」。默认读取期刊资料目录下 `Apple词典分享/LDOCE5.dictionary`，不安装系统词典、不改变系统偏好。首次校验整个正文及别名索引，原包只读；失败时保留旧索引。
+3. 「阅读资料」导入 Economist 或选择论文 PDF。论文最大 100 MB；扫描版、不可读加密 PDF 不支持。
+4. 或在 Zotero 已有 PDF 阅读器点击「加入论文词库」，直接使用当前附件。
+5. 选中单词或短语，先看朗文候选，再由 AI 自动筛义；点击收藏才保存词卡并建立高亮。
 
-同一个表达、同一句真实原文再次选中时，直接显示上次讲解，并标注「已复用本机讲解」。选区坐标或无意义空白变化不会重复调用 AI；换原句或换表达才单独生成。未收藏的成功讲解也会保存在本机，重启后仍可复用，并进入现有备份。
+## 查词与来源
 
-更换密钥或模型不会自动重做已有讲解，缓存保留最初生成时的服务与模型信息。升级会从旧记录补建缓存，不修改已收藏词卡。复用只影响讲解内容；收藏始终使用本次选区的来源、页码和坐标。当前不提供强制重新生成按钮。
+- 只接入当前 LDOCE5 Apple 词典包的核心文字、词形与短语，不播放音频、执行脚本或展示原版媒体。
+- AI 接收选中表达、真实原句与相关朗文候选，返回义项 ID。本机校验 ID，词典原文从本地索引取回；AI 释义、例句及讲解单独标注。
+- 缺词或无合适义项时标为「AI 补充，朗文未覆盖」。网络故障仍可查看离线释义并重试；新词卡在讲解成功后收藏。
+- 同词同句同词典版本复用结果，跨库共享讲解缓存，收藏记录分别保存。更换密钥或模型不自动重做已有结果。
+- 旧词卡与人工修改保留；旧版 AI 缓存第一次进入朗文流程时补做筛义。
+- 「查看完整朗文词条」打开本地完整文字，不跳转系统词典。
 
-## 数据与原文
+Economist 仍只导入 `.economist/state.json` 中完成且哈希一致的 PDF＋EPUB。论文直接从 PDF 文本块提取原句，保留列边界；原句不确定时需要手动确认或重选完整句子，不由 AI 编造。
 
-- 期刊发现入口为现有资料目录的 `.economist/state.json`，只读，不修改交付记录。默认目录为 `~/Library/Mobile Documents/com~apple~CloudDocs/economist`。
-- 只接受已完成且 PDF、EPUB 哈希一致的期刊。只有 PDF 的期刊会提示暂不支持。
-- 当前文本与 PDF 坐标一致后，再匹配 EPUB 真实句子。存在歧义时由用户确认；不会让模型补造原文。
-- 释义、例句、迷你讲解明确标注 AI 来源，可编辑。只发送表达和选定原句，不上传整本期刊。
-- 第一次遇到一个用法建立卡片；再次遇到可补充原句或另建用法。每 50 个新用法一批，补充原句不占新名额。归档不改变原批次。
-- 词典按钮打开 Cambridge 搜索。本地 MDX/MDD、StarDict 等词典导入留待实际资源验证后添加，不会抓取词典网站正文。
+## 两个词库
 
-## 本地运行与停用
+「我的词库」顶部选择 Economist／论文。搜索、归档、重复用法合并与每 50 个新用法一批分别管理。补充原句不增加新用法名额。来源按哈希固定，支持多个 Zotero 附件绑定，每条出现记录保留自己的附件键、批注键和选区。
 
-服务及数据库在 `~/Library/Application Support/EconomistVocab`；源码不放数据库和密钥。服务只监听 `127.0.0.1:17863`，API 使用随机本机令牌并拒绝跨站访问。插件直接读取本机令牌，不需要手动配对。
+点击原文下的页码回 Zotero，高亮失效时用「仅跳到该页」。论文标为 PDF 页码，Economist 使用生成后的阅读版页码。请用普通浏览器确认打开 Zotero；内置浏览器可能限制 `zotero://`。
+
+## 运行与备份
+
+源码在 `~/Developer/economist-vocab`，数据与运行环境在 `~/Library/Application Support/EconomistVocab`。服务只监听 `127.0.0.1:17863`，API 需要本机随机令牌，拒绝跨站请求。
 
 ```sh
 python3 scripts/manage.py status
@@ -44,13 +48,11 @@ python3 scripts/manage.py start
 python3 scripts/manage.py uninstall
 ```
 
-卸载工具只停用服务和移除登录启动项，不删除学习数据。插件请在 Zotero 插件管理器中卸载。
+卸载只停服务与移除登录启动，不删除学习数据。
 
-## 备份与恢复
+收藏、编辑、导入会触发备份，另每半小时检查变更。也可在网页手动备份。`vocab-backups/` 包含学习数据库、已收藏词典证据、期刊及论文来源快照；不包含密钥、令牌、运行环境或可重建的整本朗文索引。
 
-有变更时更新当天的 SQLite 一致性快照，每半小时检查一次。收藏、编辑和期刊导入也会触发检查。备份位于期刊目录下的 `vocab-backups/`，包含数据库及 `sources/` 固定来源快照，不包含密钥、令牌、日志或虚拟环境。网页可以手动触发备份。
-
-恢复时使用自己可信的备份，保留备份旁的 `sources/` 文件夹，并先停止服务：
+恢复请保留整个备份目录与旁边 `sources/`：
 
 ```sh
 python3 scripts/manage.py stop
@@ -58,24 +60,18 @@ python3 scripts/manage.py stop
 python3 scripts/manage.py start
 ```
 
-恢复会检查数据库及来源哈希，并保留恢复前数据库的副本。Zotero 附件库仍需保留；如果重建了 Zotero 库，需要重新关联附件，旧批注链接不能自动迁移到另一套 Zotero 库。
+恢复兼容旧备份，保留恢复前数据库。Zotero 附件与批注库仍需保留。重大升级前另留旧版一致性备份；回退版本时同时恢复对应数据库。
 
-## 开发与版本管理
+## 开发
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-dev.lock
+.venv/bin/pip install -r requirements-dev.lock
 .venv/bin/python -m pytest -q
 node --test tests/addon.test.cjs
-.venv/bin/python scripts/package_addon.py
+python3 scripts/package_addon.py
 ```
 
-`main` 保持通过检查；短分支、小提交、阶段验收后打标签。GitHub Actions 只使用合成资料，不需要 API 密钥，不上传期刊。运行时依赖锁定在 `requirements.lock`，测试依赖在 `requirements-dev.lock`。
+GitHub Actions 仅使用合成 PDF、词典 XML 与二进制索引夹具；不调用付费 AI，不上传论文、词典、生成索引、学习数据或密钥。`main` 验证通过后合并并打版本标签。
 
-## 实现说明
-
-本机接口包括期刊发现/导入、附件绑定、坐标语境匹配、AI 分析、收藏准备/完成、词条查询编辑和备份。收藏先建立待完成记录，再由插件写入指定批注键，最后确认完成；相同位置重试复用原操作和批注键。
-
-插件以 Zotero 10.0.x 的 `renderTextSelectionPopup`、`renderToolbar` 事件和 `Zotero.Annotations.saveFromJSON` 接入。来源通过附件键和文件哈希识别，不依赖数字 itemID；回跳使用 `zotero://open-pdf`。无公网服务，无自动上传。私有 GitHub 仓库的插件升级采用手动重新打包安装。
-
-尚未实现：多人账号、公开分享、跨设备同步、OCR、间隔复习、本地词典资源导入。
+尚不包含 OCR、公开分享、跨设备同步、间隔复习和词典音频／原版排版。

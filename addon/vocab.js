@@ -27,7 +27,8 @@ var EconomistVocab = {
     this.pluginID=id;
     const selection=event=>this.onSelection(event);
     const toolbar=event=>{
-      const b=this.button(event.doc,"词库 · 导入期刊",()=>this.open());
+      const b=this.button(event.doc,"词库 · 阅读资料",()=>this.open());
+      const enable=this.button(event.doc,"加入论文词库",async()=>{try{const a=Zotero.Items.get(event.reader.itemID);await this.request('papers/enable','POST',{pdf_path:await a.getFilePathAsync(),attachment_key:a.key,title:a.getField('title')});enable.textContent='已加入论文词库';}catch(e){enable.textContent=e.message;}});enable.classList.add('economist-vocab-toolbar');event.append(enable);
       b.classList.add("economist-vocab-toolbar");event.append(b);
     };
     for(const [type,handler] of [["renderTextSelectionPopup",selection],["renderToolbar",toolbar]]){
@@ -53,15 +54,23 @@ var EconomistVocab = {
       for(const source of jobs){
         const saved=known[source.id]||{};
         let attachment=(saved.key||source.attachment_key)?Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID,saved.key||source.attachment_key):null;
+        if((!attachment||attachment.deleted)&&source.collection==='papers'){
+          const items=await Zotero.Items.getAll(Zotero.Libraries.userLibraryID,false,true);
+          for(const candidate of items){
+            if(candidate.deleted||!candidate.isAttachment()||candidate.attachmentContentType!=='application/pdf')continue;
+            const path=await candidate.getFilePathAsync();if(!path)continue;
+            try{const match=await this.request('papers/match','POST',{source_id:source.id,pdf_path:path});if(match.matches){attachment=candidate;break;}}catch{}
+          }
+        }
         if(!attachment||attachment.deleted){
           let parent=saved.parent?Zotero.Items.getByLibraryAndKey(Zotero.Libraries.userLibraryID,saved.parent):null;
           if(!parent||parent.deleted){
-            parent=new Zotero.Item("magazineArticle");parent.libraryID=Zotero.Libraries.userLibraryID;
-            parent.setField("title","The Economist · "+source.date);parent.setField("publicationTitle","The Economist");parent.setField("date",source.date);await parent.saveTx();
+            parent=new Zotero.Item(source.collection==='papers'?'journalArticle':'magazineArticle');parent.libraryID=Zotero.Libraries.userLibraryID;
+            parent.setField("title",source.title||"The Economist · "+source.date);if(source.collection!=='papers')parent.setField("publicationTitle","The Economist");parent.setField("date",source.date||"");await parent.saveTx();
             known[source.id]={parent:parent.key};Zotero.Prefs.set(pref,JSON.stringify(known),true);
           }
           attachment=await Zotero.Attachments.importFromFile({file:source.pdf,parentItemID:parent.id});
-          attachment.setField("title","The Economist "+source.date+" · 阅读版");await attachment.saveTx();
+          attachment.setField("title",source.title||"The Economist "+source.date+" · 阅读版");await attachment.saveTx();
           known[source.id]={parent:parent.key,key:attachment.key};Zotero.Prefs.set(pref,JSON.stringify(known),true);
         }
         const path=await attachment.getFilePathAsync();
@@ -96,9 +105,11 @@ var EconomistVocab = {
     const {reader,annotation,doc,box}=state;
     try{
       const attachment=Zotero.Items.get(reader.itemID);
-      const identity=await this.request("identify","POST",{pdf_path:await attachment.getFilePathAsync()});
+      const identity=await this.request("identify","POST",{pdf_path:await attachment.getFilePathAsync(),attachment_key:attachment.key});
       if(!this.live(state))return;
       state.attachment=attachment;
+      if(!state.dictionary){try{state.dictionary=await this.request('dictionary/lookup?q='+encodeURIComponent(annotation.text));}catch{} }
+      if(!this.live(state))return;
       state.selection={source_id:identity.source_id,text:annotation.text,page_index:annotation.position.pageIndex,
         rects:annotation.position.rects,next_page_rects:annotation.position.nextPageRects||[]};
       if(!state.context){
@@ -112,6 +123,7 @@ var EconomistVocab = {
         state.context=match.candidates.find(c=>c.id===(candidateID||match.candidate_id));
       }
       box.replaceChildren(this.node(doc,"strong",annotation.text),this.node(doc,"p",state.context.quote),this.node(doc,"small","正在生成语境讲解…"));
+      this.appendDictionary(state);
       const result=await this.request("analyze","POST",{...state.selection,candidate_id:state.context.id});
       if(!this.live(state))return;
       if(result.status!=="ready")throw Error("语境需要重新确认，请重新选择表达。");
@@ -119,22 +131,32 @@ var EconomistVocab = {
     }catch(error){
       if(!this.live(state))return;
       box.replaceChildren(this.node(doc,"strong",annotation.text));
+      this.appendDictionary(state);
       if(state.context)box.append(this.node(doc,"p",state.context.quote));
       box.append(this.node(doc,"p",error.message),this.button(doc,"重试讲解",()=>this.lookup(state)),this.button(doc,"设置 / 词库",()=>this.open()));
       box.append(this.link(doc,"查词典 ↗","https://dictionary.cambridge.org/search/english-chinese-simplified/direct/?q="+encodeURIComponent(annotation.text)));
     }
+  },
+  appendDictionary(state){
+    const {doc,box}=state;if(!state.dictionary)return;
+    const details=this.node(doc,'details');details.append(this.node(doc,'summary','朗文离线释义 · 展开候选'));
+    for(const c of state.dictionary.candidates)details.append(this.node(doc,'p',c.headword+' · '+c.definition_en+' '+c.definition_zh));
+    box.append(details,this.button(doc,'查看完整朗文词条',()=>Zotero.launchURL(this.base+'/?lookup='+encodeURIComponent(state.annotation.text))));
   },
   render(state){
     const {doc,box,result}=state,c=result.card;
     box.replaceChildren();
     const title=this.node(doc,"strong",result.text);title.style.cssText="font:600 21px Georgia,serif;color:#304e41";box.append(title);
     box.append(this.node(doc,"p",c.definition_zh));
+    if(c.source_kind==='longman')for(const e of c.dictionary_evidence)box.append(this.node(doc,'small','朗文 · 当前语境义项'),this.node(doc,'p',e.definition_en+' '+e.definition_zh));
+    if(c.source_kind==='ai_supplement')box.append(this.node(doc,'small','AI 补充，朗文未覆盖'));
+    this.appendDictionary(state);
     if(result.cache_hit)box.append(this.node(doc,"small","已复用本机讲解"));
     if(state.expanded){
       box.append(this.node(doc,"p",c.part_of_speech+" · "+c.definition_en));
       box.append(this.node(doc,"small","EXAMPLE · AI 自编例句"),this.node(doc,"p",c.example_en+"\n"+c.example_zh));
       box.append(this.node(doc,"small","CONTEXT · 真实原文"),this.node(doc,"p",result.context.quote));
-      box.append(this.node(doc,"small",result.issue_date+" · 阅读版 p."+(result.page_index+1)));
+      box.append(this.node(doc,"small",(result.source_title||result.issue_date)+" · PDF p."+(result.page_index+1)));
       box.append(this.node(doc,"p",c.mini_note));
       box.append(this.node(doc,"small","释义、例句与讲解由 AI 生成，可在词库中编辑。"));
       box.append(this.node(doc,"br"),this.link(doc,"查词典 ↗",result.dictionary_url),this.link(doc,"官网原文 ↗",result.context.article_url));

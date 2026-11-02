@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Economist Vocab",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "选词理解、收藏语境，并回到原文。仅连接本机词库服务。",
   "author": "middlewestprince",
   "applications": {
@@ -13,4 +13,3 @@
     }
   }
 }
-

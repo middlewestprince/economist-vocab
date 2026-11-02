@@ -32,6 +32,8 @@ class Analyze(Selection):
 
 
 class Card(Strict):
+    dictionary_evidence: list[dict] = Field(default_factory=list)
+    source_kind: Literal["legacy_ai", "longman", "ai_supplement"] = "legacy_ai"
     part_of_speech: str = Field(max_length=100)
     definition_en: str = Field(min_length=1, max_length=2000)
     definition_zh: str = Field(min_length=1, max_length=2000)

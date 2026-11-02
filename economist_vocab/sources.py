@@ -137,6 +137,9 @@ def _tokens(s):
 
 def resolve_context(source: dict, text: str, page_index: int, rects: list,
                     next_page_rects: list | None = None) -> dict:
+    if source.get('source_type') == 'pdf':
+        from .papers import resolve_paper
+        return resolve_paper(source, text, page_index, rects, next_page_rects)
     pdf = Path(source["pdf"])
     if not pdf.is_file() or sha256(pdf) != source["pdf_hash"]:
         raise ValueError("PDF 来源版本失效，请重新关联或恢复原版本")

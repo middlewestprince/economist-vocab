@@ -9,7 +9,7 @@ from economist_vocab.app import create_app
 from economist_vocab.config import Paths
 from test_sources import library, select
 
-CARD = {"part_of_speech": "noun", "definition_en": "A powerful force in this invented example.",
+CARD = {"dictionary_evidence": [], "source_kind": "legacy_ai", "part_of_speech": "noun", "definition_en": "A powerful force in this invented example.",
         "definition_zh": "在这个虚构例句中指强大的力量。", "example_en": "The little team became a juggernaut.",
         "example_zh": "这支小队成了一股强大的力量。", "mini_note": "这里强调影响力。此为测试内容。", "category": "陌生词"}
 

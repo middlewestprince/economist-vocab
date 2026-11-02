@@ -49,7 +49,7 @@ def restore(paths, backup, parser):
             cached = backup.parent / "sources" / s["id"]
             if not cached.is_dir():
                 parser.error("来源快照不齐全，请同时恢复备份旁的 sources 文件夹")
-            if sha256(cached / "issue.pdf") != s["pdf_hash"] or sha256(cached / "issue.epub") != s["epub_hash"]:
+            if sha256(cached / "issue.pdf") != s["pdf_hash"] or (s.get("source_type") != "pdf" and sha256(cached / "issue.epub") != s["epub_hash"]):
                 parser.error("来源快照校验失败")
         tmp = paths.home / "restore.tmp"
         with closing(sqlite3.connect(tmp)) as dst:
@@ -58,7 +58,9 @@ def restore(paths, backup, parser):
             for s in sources:
                 target = paths.sources / s["id"]
                 shutil.copytree(backup.parent / "sources" / s["id"], target, dirs_exist_ok=True)
-                s.update(pdf=str(target / "issue.pdf"), epub=str(target / "issue.epub"))
+                s.update(pdf=str(target / "issue.pdf"))
+                if s.get('source_type') != 'pdf':
+                    s['epub'] = str(target / 'issue.epub')
                 dst.execute("UPDATE sources SET data=? WHERE id=?", (json.dumps(s, ensure_ascii=False), s["id"]))
             dst.commit()
     # Retain the old database as a recovery copy instead of deleting it.
