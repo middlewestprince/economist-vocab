@@ -31,6 +31,8 @@ def main():
         restore(paths, args.backup, parser)
     else:
         import uvicorn
+        from .diagnostics import configure_ai_logging
+        configure_ai_logging(paths.home)
         from .app import create_app
         uvicorn.run(create_app(paths), host="127.0.0.1", port=PORT, access_log=False, log_level="warning")
 

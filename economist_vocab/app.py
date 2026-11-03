@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__
-from .ai import Tutor, save_key
+from .ai import AIError, Tutor, save_key
 from .config import PORT, Paths
 from .db import Database
 from .longman import Longman
@@ -125,6 +125,13 @@ def create_app(paths: Paths | None = None, tutor=None):
             "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"})
         return response
+
+    @app.exception_handler(AIError)
+    async def ai_failure(request, exc):
+        # Keep detail compatible with installed plugins; add machine-readable diagnostics.
+        return JSONResponse({"detail": str(exc), "code": exc.code,
+                             "retryable": exc.retryable, "request_id": exc.request_id},
+                            status_code=503 if exc.retryable else 400)
 
     @app.exception_handler(ValueError)
     async def invalid(request, exc):

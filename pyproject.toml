@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "economist-vocab"
-version = "0.5.0"
+version = "0.5.1"
 description = "Local, context-first vocabulary notebook for Zotero"
 requires-python = ">=3.11"
 dependencies = ["fastapi", "uvicorn", "PyMuPDF>=1.26,<2", "lxml", "httpx", "keyring"]

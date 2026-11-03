@@ -121,3 +121,17 @@ def test_batch_51_and_supplement_not_counted(setup):
     assert len(db.entries()) == 51
     assert len(db.entries()[0]["occurrences"]) == 2
 
+
+
+def test_ai_error_is_actionable_and_keeps_existing_plugin_detail(setup):
+    from economist_vocab.ai import AIError
+    _, client, headers, _, selection, tutor = setup
+    async def busy(*args):
+        error = AIError('provider_unavailable', 'AI 服务暂时繁忙（HTTP 503）', retryable=True, http_status=503)
+        error.request_id = 'synthetic-request'
+        raise error
+    tutor.explain = busy
+    r = client.post('/api/analyze', headers=headers, json=selection)
+    assert r.status_code == 503
+    assert r.json() == {'detail': 'AI 服务暂时繁忙（HTTP 503）', 'code': 'provider_unavailable', 'retryable': True, 'request_id': 'synthetic-request'}
+    assert client.get('/api/entries', headers=headers).json() == []
